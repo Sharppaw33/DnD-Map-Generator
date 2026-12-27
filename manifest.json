@@ -1,0 +1,25 @@
+{
+  "name": "D&D 3D Harita Stüdyosu",
+  "short_name": "D&D 3D Harita",
+  "description": "29 modüler parça ile 100x100 grid üzerinde offline 3D D&D harita oluşturucu",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f131a",
+  "theme_color": "#0f131a",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

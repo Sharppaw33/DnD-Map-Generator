@@ -864,18 +864,59 @@
       case 'stone_door': {
         buildCobbleBase(group, stoneMat, false);
         const wz = -0.5 + WALL_T / 2;
-        addBox(group, 0.16, 0.92, WALL_T + 0.02, -0.41, TILE_H + 0.46, wz, stoneWallMat);
-        addBox(group, 0.16, 0.92, WALL_T + 0.02, 0.41, TILE_H + 0.46, wz, stoneWallMat);
-        addBox(group, 0.46, 0.12, WALL_T + 0.03, -0.19, TILE_H + 1.07, wz, stoneWallMat).rotation.z = 0.62;
-        addBox(group, 0.46, 0.12, WALL_T + 0.03, 0.19, TILE_H + 1.07, wz, stoneWallMat).rotation.z = -0.62;
-        addBox(group, 0.16, 0.12, WALL_T + 0.04, 0, TILE_H + 1.18, wz, stoneWallMat);
-        addBox(group, 0.11, 0.18, WALL_T, 0, TILE_H + 1.32, wz, stoneWallMat);
-        addBox(group, 0.66, 0.92, 0.08, 0, TILE_H + 0.46, wz, woodMat);
-        const doorPeak = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.34, 4), woodMat);
-        doorPeak.rotation.y = Math.PI / 4; doorPeak.scale.set(1.0, 1.0, 0.12); doorPeak.position.set(0, TILE_H + 1.04, wz);
-        group.add(doorPeak);
-        addBox(group, 0.66, 0.07, 0.11, 0, TILE_H + 0.64, wz, ironMat);
-        addBox(group, 0.66, 0.07, 0.11, 0, TILE_H + 0.24, wz, ironMat);
+        // Clean extruded Gothic stone arch surround
+        const outerArch = new THREE.Shape();
+        outerArch.moveTo(-0.495, 0);
+        outerArch.lineTo(-0.495, 0.88);
+        outerArch.quadraticCurveTo(-0.48, 1.15, 0, 1.28);
+        outerArch.quadraticCurveTo(0.48, 1.15, 0.495, 0.88);
+        outerArch.lineTo(0.495, 0);
+        outerArch.closePath();
+
+        const innerCut = new THREE.Path();
+        innerCut.moveTo(-0.33, 0);
+        innerCut.lineTo(-0.33, 0.84);
+        innerCut.quadraticCurveTo(-0.31, 1.04, 0, 1.14);
+        innerCut.quadraticCurveTo(0.31, 1.04, 0.33, 0.84);
+        innerCut.lineTo(0.33, 0);
+        innerCut.closePath();
+        outerArch.holes.push(innerCut);
+
+        const archGeo = new THREE.ExtrudeGeometry(outerArch, { depth: WALL_T + 0.02, bevelEnabled: false, curveSegments: 12 });
+        archGeo.translate(0, TILE_H, wz - (WALL_T + 0.02) / 2);
+        const archMesh = new THREE.Mesh(archGeo, stoneWallMat);
+        archMesh.castShadow = true; archMesh.receiveShadow = true;
+        group.add(archMesh);
+
+        // Top keystone & finial merlon
+        addBox(group, 0.16, 0.10, WALL_T + 0.04, 0, TILE_H + 1.24, wz, stoneWallMat);
+        addBox(group, 0.12, 0.17, WALL_T + 0.01, 0, TILE_H + 1.36, wz, stoneWallMat);
+
+        // Single flush extruded wooden Gothic door leaf (no gaps or twisted cones!)
+        const doorShape = new THREE.Shape();
+        doorShape.moveTo(-0.335, 0);
+        doorShape.lineTo(-0.335, 0.84);
+        doorShape.quadraticCurveTo(-0.315, 1.045, 0, 1.145);
+        doorShape.quadraticCurveTo(0.315, 1.045, 0.335, 0.84);
+        doorShape.lineTo(0.335, 0);
+        doorShape.closePath();
+
+        const doorGeo = new THREE.ExtrudeGeometry(doorShape, { depth: 0.08, bevelEnabled: false, curveSegments: 12 });
+        doorGeo.translate(0, TILE_H, wz - 0.04);
+        const doorMesh = new THREE.Mesh(doorGeo, woodMat);
+        doorMesh.castShadow = true; doorMesh.receiveShadow = true;
+        group.add(doorMesh);
+
+        // Subtle vertical plank seams on door face
+        for (let px = -0.16; px <= 0.17; px += 0.16) {
+          addBox(group, 0.014, 0.92, 0.088, px, TILE_H + 0.46, wz, barkMat);
+        }
+
+        // Grey horizontal iron straps (per user rule)
+        addBox(group, 0.66, 0.07, 0.105, 0, TILE_H + 0.64, wz, ironMat);
+        addBox(group, 0.66, 0.07, 0.105, 0, TILE_H + 0.24, wz, ironMat);
+
+        // Iron ring handle
         const handle = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 8, 16), ironMat);
         handle.position.set(0.18, TILE_H + 0.46, wz + 0.055); group.add(handle);
         break;
@@ -2044,6 +2085,7 @@
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function() {
     navigator.serviceWorker.register('./sw.js').then(function(reg) {
+      reg.update();
       if (reg.installing) {
         reg.installing.addEventListener('statechange', function() {
           if (this.state === 'installed' && !navigator.serviceWorker.controller) {

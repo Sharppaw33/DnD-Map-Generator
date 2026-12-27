@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dnd-3d-harita-v1';
+const CACHE_NAME = 'dnd-3d-harita-v2';
 const LOCAL_ASSETS = [
   './',
   './index.html',

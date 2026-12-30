@@ -5,15 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="D&D 3D Harita">
-<meta name="theme-color" content="#0f131a">
-<link rel="manifest" href="./manifest.json">
-<link rel="apple-touch-icon" href="./icon-192.png">
 <title>D&amp;D 3D Harita Stüdyosu</title>
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
 <style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
   * {
     box-sizing: border-box;
     -webkit-tap-highlight-color: transparent;
@@ -92,6 +89,8 @@
 <!-- FULLSCREEN 3D VIEWPORT -->
 <main class="absolute inset-0 bg-[#0c1017] overflow-hidden">
   <div id="canvas-container" class="w-full h-full"></div>
+  <div id="marquee-box" class="hidden fixed pointer-events-none z-20 border-2 border-amber-400 bg-amber-400/15 rounded-xl shadow-[0_0_20px_rgba(245,158,11,0.35)]"></div>
+  <div id="brush-indicator" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-30 pointer-events-none glass px-3.5 py-1.5 rounded-full border border-amber-400/50 text-xs font-semibold text-amber-300 shadow-lg flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span><span id="brush-indicator-text">Seri Doldurma Aktif — Sürükle</span></div>
 </main>
 
 <!-- TOP FLOATING BAR (iOS-STYLE MINIMAL & CLEAN) -->
@@ -466,7 +465,7 @@
 <div id="map-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
   <div class="bg-[#121722] border border-white/15 rounded-3xl w-full max-w-sm p-5 shadow-2xl space-y-3.5">
     <div class="flex items-center justify-between">
-      <h2 class="text-sm font-bold text-white flex items-center gap-2"><i data-lucide="folder-kanban" class="w-4 h-4 text-amber-400"></i> Harita Yönetimi</h2>
+      <h2 class="text-sm font-bold text-white flex items-center gap-2"><i data-lucide="folder-kanban" class="w-4 h-4 text-amber-400"></i> Harita Yönetimi <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono">v4</span></h2>
       <button id="map-modal-close" class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-slate-300"><i data-lucide="x" class="w-4 h-4"></i></button>
     </div>
     <div class="space-y-2">
@@ -526,8 +525,9 @@
     rockStyle: 'snowy',
     lightMood: 'day',
     showGrid: true,
-    selectedUid: null,
-    movingUid: null,
+    selectedUids: [],
+    movingGroup: false,
+    moveAnchor: { gx: 0, gz: 0 },
     activeCategory: 'all',
     searchQuery: '',
     leftOpen: false,
@@ -558,7 +558,7 @@
     { id: 'wood_floor', name: 'Ahşap Zemin', cat: 'wood', w: 1, d: 1, tag: 'Zemin', icon: '🪵', desc: 'Eskitilmiş kalas dokulu 1×1 ahşap iç mekan veya iskele zemini.' },
     { id: 'wood_wall', name: 'Ahşap Zemin + Gri Duvar', cat: 'wood', w: 1, d: 1, tag: 'Duvar', icon: '🏠', desc: 'Ahşap kalas zemin üzerinde gri taş tuğla duvar.' },
     { id: 'wood_corner', name: 'Ahşap Zemin + Köşe Duvar', cat: 'wood', w: 1, d: 1, tag: 'Duvar', icon: '🏘️', desc: 'Ahşap zemin ve 90° gri taş köşe duvarı.' },
-    { id: 'wooden_boat', name: 'Ahşap Kayık / Tekne', cat: 'wood', w: 1, d: 2, tag: '1×2', icon: '⛵', desc: 'Ahşap gövdeli, beyaz küpeşte ve oturak tahtalı, burun direkli 1×2 tekne.' },
+    { id: 'wood_door', name: 'Ahşap Zemin + Ahşap Kapı', cat: 'wood', w: 1, d: 1, tag: 'Kapı', icon: '🚪', desc: 'Ahşap zemin, tek renk ahşap Gotik kemer çerçeve, ahşap kapı ve gri demir yatay şeritler.' },
 
     { id: 'grass_floor', name: 'Çimen Zemin', cat: 'forest', w: 1, d: 1, tag: 'Zemin', icon: '🟩', desc: 'Kabartmalı çayır ve çimen dokulu 1×1 doğa zemini.' },
     { id: 'tree_tuft', name: 'Üçlü Çam / Kıvrık Ağaç', cat: 'forest', w: 1, d: 1, tag: 'Ağaç', icon: '🌲', desc: 'Kahverengi taban ve kıvrık gövde üzerinde 3 sivri yaprak öbeği.' },
@@ -949,19 +949,59 @@
       case 'wood_floor': buildWoodBase(group, woodMat); break;
       case 'wood_wall': buildWoodBase(group, woodMat); buildBrickWall(group, stoneWallMat, 'back', false); break;
       case 'wood_corner': buildWoodBase(group, woodMat); buildBrickWall(group, stoneWallMat, 'back', false); buildBrickWall(group, stoneWallMat, 'right', false); break;
-      case 'wooden_boat': {
-        addBox(group, 0.76, 0.22, 1.12, 0, 0.14, 0.24, woodMat);
-        const bow = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.28, 0.24, 4), woodMat);
-        bow.rotation.y = Math.PI / 4; bow.scale.set(1.0, 1.0, 1.25); bow.position.set(0, 0.14, -0.52); group.add(bow);
-        addBox(group, 0.84, 0.26, 0.36, 0, 0.16, 0.76, barkMat);
-        addBox(group, 0.62, 0.06, 0.96, 0, 0.25, 0.10, barkMat);
-        addBox(group, 0.08, 0.12, 1.04, -0.36, 0.30, 0.08, whiteMat);
-        addBox(group, 0.08, 0.12, 1.04, 0.36, 0.30, 0.08, whiteMat);
-        addBox(group, 0.08, 0.12, 0.56, -0.19, 0.30, -0.62, whiteMat).rotation.y = -0.62;
-        addBox(group, 0.08, 0.12, 0.56, 0.19, 0.30, -0.62, whiteMat).rotation.y = 0.62;
-        addBox(group, 0.68, 0.06, 0.13, 0, 0.29, 0.44, whiteMat);
-        addBox(group, 0.68, 0.06, 0.13, 0, 0.29, -0.12, whiteMat);
-        addBox(group, 0.09, 0.09, 0.32, 0, 0.27, -0.96, woodMat);
+      case 'wood_door': {
+        buildWoodBase(group, woodMat);
+        const wz = -0.5 + WALL_T / 2;
+        const outerArch = new THREE.Shape();
+        outerArch.moveTo(-0.495, 0);
+        outerArch.lineTo(-0.495, 0.88);
+        outerArch.quadraticCurveTo(-0.48, 1.15, 0, 1.28);
+        outerArch.quadraticCurveTo(0.48, 1.15, 0.495, 0.88);
+        outerArch.lineTo(0.495, 0);
+        outerArch.closePath();
+
+        const innerCut = new THREE.Path();
+        innerCut.moveTo(-0.33, 0);
+        innerCut.lineTo(-0.33, 0.84);
+        innerCut.quadraticCurveTo(-0.31, 1.04, 0, 1.14);
+        innerCut.quadraticCurveTo(0.31, 1.04, 0.33, 0.84);
+        innerCut.lineTo(0.33, 0);
+        innerCut.closePath();
+        outerArch.holes.push(innerCut);
+
+        const archGeo = new THREE.ExtrudeGeometry(outerArch, { depth: WALL_T + 0.02, bevelEnabled: false, curveSegments: 12 });
+        archGeo.translate(0, TILE_H, wz - (WALL_T + 0.02) / 2);
+        const archMesh = new THREE.Mesh(archGeo, woodMat);
+        archMesh.castShadow = true; archMesh.receiveShadow = true;
+        group.add(archMesh);
+
+        addBox(group, 0.16, 0.10, WALL_T + 0.04, 0, TILE_H + 1.24, wz, woodMat);
+        addBox(group, 0.12, 0.17, WALL_T + 0.01, 0, TILE_H + 1.36, wz, woodMat);
+
+        const doorShape = new THREE.Shape();
+        doorShape.moveTo(-0.335, 0);
+        doorShape.lineTo(-0.335, 0.84);
+        doorShape.quadraticCurveTo(-0.315, 1.045, 0, 1.145);
+        doorShape.quadraticCurveTo(0.315, 1.045, 0.335, 0.84);
+        doorShape.lineTo(0.335, 0);
+        doorShape.closePath();
+
+        const doorGeo = new THREE.ExtrudeGeometry(doorShape, { depth: 0.08, bevelEnabled: false, curveSegments: 12 });
+        doorGeo.translate(0, TILE_H, wz - 0.04);
+        const doorMesh = new THREE.Mesh(doorGeo, woodMat);
+        doorMesh.castShadow = true; doorMesh.receiveShadow = true;
+        group.add(doorMesh);
+
+        for (let px = -0.16; px <= 0.17; px += 0.16) {
+          addBox(group, 0.014, 0.92, 0.088, px, TILE_H + 0.46, wz, barkMat);
+        }
+
+        // Grey iron horizontal straps across the wooden door
+        addBox(group, 0.66, 0.07, 0.105, 0, TILE_H + 0.64, wz, ironMat);
+        addBox(group, 0.66, 0.07, 0.105, 0, TILE_H + 0.24, wz, ironMat);
+
+        const handle = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.012, 8, 16), ironMat);
+        handle.position.set(0.18, TILE_H + 0.46, wz + 0.055); group.add(handle);
         break;
       }
       case 'grass_floor': {
@@ -1136,9 +1176,8 @@
   const placedGroup = new THREE.Group(); scene.add(placedGroup);
   const ghostGroup = new THREE.Group(); scene.add(ghostGroup);
 
-  const selectionBox = new THREE.BoxHelper(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)), 0xf59e0b);
-  selectionBox.visible = false;
-  scene.add(selectionBox);
+  const selectionBoxesGroup = new THREE.Group();
+  scene.add(selectionBoxesGroup);
 
   // =========================================================================
   // 7. COORDINATE CONVERSION
@@ -1210,8 +1249,33 @@
 
   function rebuildGhost() {
     while (ghostGroup.children.length) ghostGroup.remove(ghostGroup.children[0]);
-    const pid = state.movingUid ? (state.placed.find(p => p.uid === state.movingUid)?.pieceId || state.activePieceId) : state.activePieceId;
-    const pvar = state.movingUid ? (state.placed.find(p => p.uid === state.movingUid)?.variant ?? state.placeVariant) : state.placeVariant;
+    if (state.movingGroup && state.selectedUids.length > 0) {
+      const items = state.placed.filter(p => state.selectedUids.includes(p.uid));
+      if (items.length === 0) return;
+      const anchor = state.moveAnchor;
+      const anchorWorld = { wx: (anchor.gx - 50) + 0.5, wz: (anchor.gz - 50) + 0.5 };
+      items.forEach(item => {
+        const mesh = createPieceMesh(item.pieceId, item.variant);
+        mesh.traverse(obj => {
+          if (obj.isMesh) {
+            obj.material = obj.material.clone();
+            obj.material.transparent = true;
+            obj.material.opacity = 0.55;
+            obj.castShadow = false;
+          }
+        });
+        const pos = gridToWorldCenter(item.gx, item.gz, item.pieceId, item.rot, item.elev);
+        mesh.position.set(pos.wx - anchorWorld.wx, pos.wy, pos.wz - anchorWorld.wz);
+        mesh.rotation.y = -item.rot * (Math.PI / 2);
+        ghostGroup.add(mesh);
+      });
+      currentGhostId = '__GROUP__';
+      currentGhostVar = items.length;
+      return;
+    }
+
+    const pid = state.activePieceId;
+    const pvar = state.placeVariant;
     const mesh = createPieceMesh(pid, pvar);
     mesh.traverse(obj => {
       if (obj.isMesh) {
@@ -1235,20 +1299,26 @@
   }
 
   function updateGhostTransform() {
-    const show = (state.mode === 'place' || state.movingUid !== null) && hoverGrid.valid;
+    const show = (state.mode === 'place' || state.movingGroup) && hoverGrid.valid;
     ghostGroup.visible = show;
     if (!show) return;
-    const pid = state.movingUid ? state.placed.find(p => p.uid === state.movingUid).pieceId : state.activePieceId;
-    const rot = state.movingUid ? state.placed.find(p => p.uid === state.movingUid).rot : state.placeRotation;
-    const elev = state.movingUid ? state.placed.find(p => p.uid === state.movingUid).elev : state.placeElevation;
-    const pvar = state.movingUid ? state.placed.find(p => p.uid === state.movingUid).variant : state.placeVariant;
+    if (state.movingGroup) {
+      if (currentGhostId !== '__GROUP__') rebuildGhost();
+      ghostGroup.position.set((hoverGrid.gx - 50) + 0.5, 0, (hoverGrid.gz - 50) + 0.5);
+      ghostGroup.rotation.y = 0;
+      return;
+    }
+    const pid = state.activePieceId;
+    const rot = state.placeRotation;
+    const elev = state.placeElevation;
+    const pvar = state.placeVariant;
     if (currentGhostId !== pid || currentGhostVar !== pvar) rebuildGhost();
     const { wx, wy, wz } = gridToWorldCenter(hoverGrid.gx, hoverGrid.gz, pid, rot, elev);
     ghostGroup.position.set(wx, wy, wz);
     ghostGroup.rotation.y = -rot * (Math.PI / 2);
   }
 
-  function syncSceneFromState() {
+  function syncSceneFromState(skipSave = false) {
     const activeUids = new Set(state.placed.map(p => p.uid));
     for (const [uid, mesh] of placedMeshes.entries()) {
       if (!activeUids.has(uid)) { placedGroup.remove(mesh); placedMeshes.delete(uid); }
@@ -1268,7 +1338,7 @@
     }
     updateSelectionUI();
     document.getElementById('hud-count').textContent = state.placed.length;
-    saveToLocalStorage();
+    if (!skipSave) saveToLocalStorage();
   }
 
   function rebuildAllMeshes() {
@@ -1298,14 +1368,14 @@
     if (state.historyIdx <= 0) return;
     state.historyIdx--;
     state.placed = JSON.parse(state.history[state.historyIdx]);
-    state.selectedUid = null; state.movingUid = null;
+    state.selectedUids = []; state.movingGroup = false;
     syncSceneFromState(); updateUndoButtons(); showToast('Geri alındı');
   }
   function redo() {
     if (state.historyIdx >= state.history.length - 1) return;
     state.historyIdx++;
     state.placed = JSON.parse(state.history[state.historyIdx]);
-    state.selectedUid = null; state.movingUid = null;
+    state.selectedUids = []; state.movingGroup = false;
     syncSceneFromState(); updateUndoButtons(); showToast('İleri alındı');
   }
   function saveToLocalStorage() {
@@ -1317,8 +1387,8 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          state.placed = parsed;
-          state.nextUid = Math.max(...parsed.map(p => p.uid || 0), 0) + 1;
+          state.placed = parsed.map(p => p.pieceId === 'wooden_boat' ? { ...p, pieceId: 'wood_door' } : p).filter(p => PIECE_MAP[p.pieceId]);
+          state.nextUid = Math.max(...state.placed.map(p => p.uid || 0), 0) + 1;
           return true;
         }
       }
@@ -1379,9 +1449,9 @@
     add('rock_plateau', 53, 50, 0, 0, 0);
     add('rock_obsidian', 54, 50, 0, 0, 0);
     add('rock_boulder', 52, 50, 2, 0, 0);
-    add('wooden_boat', 45, 50, 1, 0, 0);
+    add('wood_door', 45, 50, 3, 0, 0);
 
-    state.selectedUid = null; state.movingUid = null;
+    state.selectedUids = []; state.movingGroup = false;
     syncSceneFromState();
     pushHistory();
   }
@@ -1396,11 +1466,124 @@
   // =========================================================================
   const raycaster = new THREE.Raycaster();
   const mouseNDC = new THREE.Vector2();
-  const activePointers = new Map(); // pointerId -> { x, y, startX, startY, button, pointerType }
+  const activePointers = new Map();
   let gestureMoved = false;
   let wasMultiTouch = false;
   let prevPinchDist = 0;
   let prevMid = { x: 0, y: 0 };
+
+  const marquee = {
+    timer: null,
+    active: false,
+    startX: 0, startY: 0,
+    currX: 0, currY: 0
+  };
+  const marqueeEl = document.getElementById('marquee-box');
+
+  function cancelMarqueeTimer() {
+    if (marquee.timer) { clearTimeout(marquee.timer); marquee.timer = null; }
+  }
+
+  const placeBrush = {
+    timer: null,
+    active: false,
+    placedCount: 0,
+    lastGx: null,
+    lastGz: null
+  };
+  const brushIndicatorEl = document.getElementById('brush-indicator');
+  const brushIndicatorTextEl = document.getElementById('brush-indicator-text');
+
+  function cancelPlaceBrushTimer() {
+    if (placeBrush.timer) { clearTimeout(placeBrush.timer); placeBrush.timer = null; }
+  }
+
+  function updateBrushIndicator() {
+    if (placeBrush.placedCount > 0) {
+      brushIndicatorTextEl.textContent = `Seri Doldurma · ${placeBrush.placedCount} parça — Sürükle`;
+    } else {
+      brushIndicatorTextEl.textContent = 'Seri Doldurma Aktif — Sürükle';
+    }
+  }
+
+  function finishPlaceBrush(silent) {
+    if (!placeBrush.active) return;
+    placeBrush.active = false;
+    placeBrush.lastGx = null;
+    placeBrush.lastGz = null;
+    brushIndicatorEl.classList.add('hidden');
+    if (placeBrush.placedCount > 0) {
+      saveToLocalStorage();
+      pushHistory();
+      if (!silent) showToast(`${placeBrush.placedCount} parça yerleştirildi`);
+    }
+    placeBrush.placedCount = 0;
+  }
+
+  function paintBrushTo(gx, gz) {
+    const { w, d } = getFootprint(state.activePieceId, state.placeRotation);
+    if (placeBrush.lastGx === null || placeBrush.lastGz === null) {
+      if (placePieceAt(gx, gz, { batch: true })) placeBrush.placedCount++;
+      placeBrush.lastGx = gx;
+      placeBrush.lastGz = gz;
+      updateBrushIndicator();
+      return;
+    }
+    if (gx === placeBrush.lastGx && gz === placeBrush.lastGz) return;
+
+    if (w === 1 && d === 1) {
+      let x0 = placeBrush.lastGx, z0 = placeBrush.lastGz;
+      const dx = Math.abs(gx - x0), dz = Math.abs(gz - z0);
+      const sx = x0 < gx ? 1 : -1, sz = z0 < gz ? 1 : -1;
+      let err = dx - dz;
+      let guard = 0;
+      while (guard++ < 120) {
+        if (placePieceAt(x0, z0, { batch: true })) placeBrush.placedCount++;
+        if (x0 === gx && z0 === gz) break;
+        const e2 = 2 * err;
+        if (e2 > -dz) { err -= dz; x0 += sx; }
+        if (e2 < dx) { err += dx; z0 += sz; }
+      }
+      placeBrush.lastGx = gx;
+      placeBrush.lastGz = gz;
+    } else {
+      if (Math.abs(gx - placeBrush.lastGx) >= w || Math.abs(gz - placeBrush.lastGz) >= d) {
+        if (placePieceAt(gx, gz, { batch: true })) placeBrush.placedCount++;
+        placeBrush.lastGx = gx;
+        placeBrush.lastGz = gz;
+      }
+    }
+    updateBrushIndicator();
+  }
+
+  function updateMarqueeVisualAndSelection() {
+    const minX = Math.min(marquee.startX, marquee.currX);
+    const maxX = Math.max(marquee.startX, marquee.currX);
+    const minY = Math.min(marquee.startY, marquee.currY);
+    const maxY = Math.max(marquee.startY, marquee.currY);
+
+    marqueeEl.style.left = minX + 'px';
+    marqueeEl.style.top = minY + 'px';
+    marqueeEl.style.width = Math.max(12, maxX - minX) + 'px';
+    marqueeEl.style.height = Math.max(12, maxY - minY) + 'px';
+
+    const rect = renderer.domElement.getBoundingClientRect();
+    const v = new THREE.Vector3();
+    const picked = [];
+    for (const item of state.placed) {
+      const { wx, wy, wz } = gridToWorldCenter(item.gx, item.gz, item.pieceId, item.rot, item.elev);
+      v.set(wx, wy + 0.25, wz);
+      v.project(camera);
+      if (v.z > 1) continue;
+      const sx = rect.left + (v.x * 0.5 + 0.5) * rect.width;
+      const sy = rect.top + (-v.y * 0.5 + 0.5) * rect.height;
+      if (sx >= minX && sx <= maxX && sy >= minY && sy <= maxY) {
+        picked.push(item.uid);
+      }
+    }
+    state.selectedUids = picked;
+    updateSelectionUI();
+  }
 
   function getClientNDC(clientX, clientY) {
     const rect = renderer.domElement.getBoundingClientRect();
@@ -1414,10 +1597,17 @@
     const hits = raycaster.intersectObject(boardMesh);
     if (hits.length > 0) {
       const pt = hits[0].point;
-      const pid = state.movingUid ? state.placed.find(p => p.uid === state.movingUid).pieceId : state.activePieceId;
-      const rot = state.movingUid ? state.placed.find(p => p.uid === state.movingUid).rot : state.placeRotation;
-      const { gx, gz } = worldToGrid(pt.x, pt.z, pid, rot);
-      const valid = isInBounds(gx, gz, pid, rot);
+      if (state.movingGroup) {
+        const gx = Math.floor(pt.x + 50);
+        const gz = Math.floor(pt.z + 50);
+        const valid = gx >= 0 && gz >= 0 && gx < state.gridSize && gz < state.gridSize;
+        hoverGrid = { gx, gz, valid };
+        document.getElementById('hud-coords').textContent = `${Math.max(0, Math.min(99, gx))}, ${Math.max(0, Math.min(99, gz))}`;
+        updateGhostTransform();
+        return hoverGrid;
+      }
+      const { gx, gz } = worldToGrid(pt.x, pt.z, state.activePieceId, state.placeRotation);
+      const valid = isInBounds(gx, gz, state.activePieceId, state.placeRotation);
       hoverGrid = { gx, gz, valid };
       document.getElementById('hud-coords').textContent = `${Math.max(0, Math.min(99, gx))}, ${Math.max(0, Math.min(99, gz))}`;
       updateGhostTransform();
@@ -1440,7 +1630,7 @@
     return null;
   }
 
-  function placePieceAt(gx, gz) {
+  function placePieceAt(gx, gz, opts) {
     if (!isInBounds(gx, gz, state.activePieceId, state.placeRotation)) return false;
     const dup = state.placed.find(p => p.gx === gx && p.gz === gz && p.elev === state.placeElevation && p.pieceId === state.activePieceId);
     if (dup) return false;
@@ -1448,22 +1638,31 @@
       uid: state.nextUid++, pieceId: state.activePieceId,
       gx, gz, rot: state.placeRotation, elev: state.placeElevation, variant: state.placeVariant
     });
-    syncSceneFromState();
-    pushHistory();
+    if (opts && opts.batch) {
+      syncSceneFromState(true);
+    } else {
+      syncSceneFromState();
+      pushHistory();
+    }
     return true;
   }
 
   function handleTapAction(clientX, clientY) {
-    if (state.movingUid !== null) {
+    if (state.movingGroup && state.selectedUids.length > 0) {
       const hit = raycastBoardAt(clientX, clientY);
       if (hit && hit.valid) {
-        const item = state.placed.find(p => p.uid === state.movingUid);
-        if (item) {
-          item.gx = hit.gx; item.gz = hit.gz;
-          state.movingUid = null;
-          syncSceneFromState(); pushHistory(); updateGhostTransform();
-          showToast('Parça taşındı');
+        const dx = hit.gx - state.moveAnchor.gx;
+        const dz = hit.gz - state.moveAnchor.gz;
+        const items = state.placed.filter(p => state.selectedUids.includes(p.uid));
+        const allOk = items.every(it => isInBounds(it.gx + dx, it.gz + dz, it.pieceId, it.rot));
+        if (!allOk) {
+          showToast('Bazı parçalar 100×100 sınırının dışına taşıyor');
+          return;
         }
+        items.forEach(it => { it.gx += dx; it.gz += dz; });
+        state.movingGroup = false;
+        syncSceneFromState(); pushHistory(); updateGhostTransform();
+        showToast(items.length > 1 ? `${items.length} parça taşındı` : 'Parça taşındı');
       }
       return;
     }
@@ -1475,20 +1674,19 @@
       const uid = raycastPlacedAt(clientX, clientY);
       if (uid) {
         state.placed = state.placed.filter(p => p.uid !== uid);
-        if (state.selectedUid === uid) state.selectedUid = null;
+        state.selectedUids = state.selectedUids.filter(id => id !== uid);
         syncSceneFromState(); pushHistory();
         showToast('Parça silindi');
       }
     } else if (state.mode === 'select') {
       const uid = raycastPlacedAt(clientX, clientY);
-      state.selectedUid = uid;
+      state.selectedUids = uid ? [uid] : [];
       updateSelectionUI();
     }
   }
 
   const dom = renderer.domElement;
   dom.addEventListener('contextmenu', e => e.preventDefault());
-  // Prevent iOS Safari pinch-zooming the whole page
   dom.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
   dom.addEventListener('gesturechange', e => e.preventDefault(), { passive: false });
 
@@ -1506,7 +1704,46 @@
       wasMultiTouch = false;
       camCtrl.velTheta = 0;
       camCtrl.velPhi = 0;
+
+      cancelMarqueeTimer();
+      cancelPlaceBrushTimer();
+      if (state.mode === 'select' && !state.movingGroup && (e.button === 0 || e.pointerType === 'touch')) {
+        const hitPiece = raycastPlacedAt(e.clientX, e.clientY);
+        if (!hitPiece) {
+          const sx = e.clientX, sy = e.clientY;
+          marquee.timer = setTimeout(() => {
+            if (activePointers.size === 1 && !gestureMoved && !wasMultiTouch) {
+              marquee.active = true;
+              marquee.startX = sx; marquee.startY = sy;
+              marquee.currX = sx; marquee.currY = sy;
+              marqueeEl.classList.remove('hidden');
+              updateMarqueeVisualAndSelection();
+              showToast('Serbest seçim alanı açık — sürükle');
+            }
+          }, 420);
+        }
+      } else if (state.mode === 'place' && !state.movingGroup && (e.button === 0 || e.pointerType === 'touch')) {
+        const sx = e.clientX, sy = e.clientY;
+        placeBrush.timer = setTimeout(() => {
+          if (activePointers.size === 1 && !gestureMoved && !wasMultiTouch && state.mode === 'place' && !state.movingGroup) {
+            const hit = raycastBoardAt(sx, sy);
+            if (hit && hit.valid) {
+              placeBrush.active = true;
+              placeBrush.placedCount = 0;
+              placeBrush.lastGx = null;
+              placeBrush.lastGz = null;
+              brushIndicatorEl.classList.remove('hidden');
+              paintBrushTo(hit.gx, hit.gz);
+              if (navigator.vibrate) { try { navigator.vibrate(20); } catch (_) {} }
+            }
+          }
+        }, 380);
+      }
     } else if (activePointers.size === 2) {
+      cancelMarqueeTimer();
+      cancelPlaceBrushTimer();
+      if (marquee.active) { marquee.active = false; marqueeEl.classList.add('hidden'); }
+      if (placeBrush.active) { finishPlaceBrush(true); }
       wasMultiTouch = true;
       gestureMoved = true;
       const pts = Array.from(activePointers.values());
@@ -1517,7 +1754,6 @@
 
   dom.addEventListener('pointermove', e => {
     if (!activePointers.has(e.pointerId)) {
-      // Hover preview for desktop mouse / iPad trackpad
       if (e.pointerType === 'mouse') raycastBoardAt(e.clientX, e.clientY);
       return;
     }
@@ -1528,16 +1764,32 @@
     ptr.x = e.clientX;
     ptr.y = e.clientY;
 
+    if (marquee.active && activePointers.size === 1) {
+      marquee.currX = e.clientX;
+      marquee.currY = e.clientY;
+      updateMarqueeVisualAndSelection();
+      return;
+    }
+
+    if (placeBrush.active && activePointers.size === 1) {
+      const hit = raycastBoardAt(e.clientX, e.clientY);
+      if (hit && hit.valid) paintBrushTo(hit.gx, hit.gz);
+      return;
+    }
+
     if (activePointers.size === 1) {
       const totalDist = Math.hypot(ptr.x - ptr.startX, ptr.y - ptr.startY);
-      if (totalDist > 9) gestureMoved = true;
+      if (totalDist > 9) {
+        gestureMoved = true;
+        cancelMarqueeTimer();
+        cancelPlaceBrushTimer();
+      }
 
       if (gestureMoved) {
         const isPan = (ptr.button === 1 || ptr.shiftKey || (ptr.button === 0 && state.oneFingerMode === 'pan'));
         if (isPan) {
           panCameraByPixels(dx, dy);
         } else {
-          // Smooth 1-finger orbit!
           camCtrl.theta -= dx * 0.0075;
           camCtrl.phi -= dy * 0.0075;
           camCtrl.velTheta = -dx * 0.004;
@@ -1546,34 +1798,47 @@
         }
       }
     } else if (activePointers.size >= 2) {
-      // 2-Finger Pinch-to-Zoom + 2-Finger Pan (Exact Apple Maps / iOS feel!)
       const pts = Array.from(activePointers.values());
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
 
       if (prevPinchDist > 5 && dist > 5) {
-        const scale = prevPinchDist / dist;
-        camCtrl.radius *= scale;
+        camCtrl.radius *= (prevPinchDist / dist);
       }
       panCameraByPixels(mid.x - prevMid.x, mid.y - prevMid.y);
-
       prevPinchDist = dist;
       prevMid = mid;
     }
   });
 
   function onPointerEnd(e) {
+    cancelMarqueeTimer();
+    cancelPlaceBrushTimer();
     const ptr = activePointers.get(e.pointerId);
     if (ptr) {
       try { dom.releasePointerCapture(e.pointerId); } catch (err) {}
       activePointers.delete(e.pointerId);
 
-      // If it was a clean short single-finger tap (or left click without dragging) -> trigger tap action!
+      if (placeBrush.active) {
+        finishPlaceBrush(false);
+        return;
+      }
+
+      if (marquee.active) {
+        marquee.active = false;
+        marqueeEl.classList.add('hidden');
+        if (state.selectedUids.length > 0) {
+          showToast(`${state.selectedUids.length} parça seçildi`);
+        } else {
+          showToast('Alanda parça bulunamadı');
+        }
+        return;
+      }
+
       if (!gestureMoved && !wasMultiTouch && (ptr.button === 0 || ptr.pointerType === 'touch')) {
         handleTapAction(ptr.x, ptr.y);
       }
       if (activePointers.size === 1) {
-        // Reset remaining pointer so lifting 1 of 2 fingers doesn't jump
         const rem = Array.from(activePointers.values())[0];
         rem.startX = rem.x; rem.startY = rem.y;
       }
@@ -1716,7 +1981,7 @@
 
   function selectCatalogPiece(pid) {
     state.activePieceId = pid;
-    state.movingUid = null;
+    state.movingGroup = false;
     setMode('place');
     updateDockPieceMeta();
     renderPieceCatalog();
@@ -1725,9 +1990,11 @@
   }
 
   function setMode(m) {
+    cancelPlaceBrushTimer();
+    if (placeBrush.active) finishPlaceBrush(true);
     state.mode = m;
     if (m !== 'select') {
-      state.selectedUid = null; state.movingUid = null;
+      state.selectedUids = []; state.movingGroup = false;
       updateSelectionUI();
     }
     ['place', 'select', 'erase'].forEach(k => {
@@ -1738,22 +2005,66 @@
 
   function updateSelectionUI() {
     const bar = document.getElementById('selection-bar');
-    if (!state.selectedUid) { bar.classList.add('hidden'); selectionBox.visible = false; return; }
-    const item = state.placed.find(p => p.uid === state.selectedUid);
-    const mesh = placedMeshes.get(state.selectedUid);
-    if (!item || !mesh) { bar.classList.add('hidden'); selectionBox.visible = false; return; }
-    const p = PIECE_MAP[item.pieceId];
-    document.getElementById('sel-name').textContent = `${p.name} (${p.w}×${p.d})`;
-    document.getElementById('sel-pos').textContent = `X: ${item.gx}, Z: ${item.gz} · Kat ${item.elev} · ${item.rot * 90}°`;
+    while (selectionBoxesGroup.children.length) selectionBoxesGroup.remove(selectionBoxesGroup.children[0]);
+
+    const items = state.placed.filter(p => state.selectedUids.includes(p.uid));
+    if (items.length === 0) {
+      bar.classList.add('hidden');
+      return;
+    }
+
+    items.forEach(it => {
+      const mesh = placedMeshes.get(it.uid);
+      if (mesh) {
+        const box = new THREE.BoxHelper(mesh, 0xf59e0b);
+        selectionBoxesGroup.add(box);
+      }
+    });
+
+    if (items.length === 1) {
+      const item = items[0];
+      const p = PIECE_MAP[item.pieceId];
+      document.getElementById('sel-name').textContent = `${p.name} (${p.w}×${p.d})`;
+      document.getElementById('sel-pos').textContent = `X: ${item.gx}, Z: ${item.gz} · Kat ${item.elev} · ${item.rot * 90}°`;
+    } else {
+      document.getElementById('sel-name').textContent = `${items.length} Parça Seçili (Toplu İşlem)`;
+      document.getElementById('sel-pos').textContent = `Toplu taşı, çevir, kat çık, boya veya sil`;
+    }
     bar.classList.remove('hidden');
-    selectionBox.setFromObject(mesh);
-    selectionBox.visible = true;
   }
 
   function rotateAction() {
-    if (state.selectedUid) {
-      const item = state.placed.find(p => p.uid === state.selectedUid);
-      if (item) { item.rot = (item.rot + 1) % 4; syncSceneFromState(); pushHistory(); }
+    if (state.selectedUids.length > 0) {
+      const items = state.placed.filter(p => state.selectedUids.includes(p.uid));
+      if (items.length === 1) {
+        items[0].rot = (items[0].rot + 1) % 4;
+      } else if (items.length > 1) {
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        items.forEach(it => {
+          const fp = getFootprint(it.pieceId, it.rot);
+          minX = Math.min(minX, it.gx); maxX = Math.max(maxX, it.gx + fp.w);
+          minZ = Math.min(minZ, it.gz); maxZ = Math.max(maxZ, it.gz + fp.d);
+        });
+        const cx = (minX + maxX) / 2;
+        const cz = (minZ + maxZ) / 2;
+        const nextCoords = items.map(it => {
+          const fp = getFootprint(it.pieceId, it.rot);
+          const ox = (it.gx + fp.w / 2) - cx;
+          const oz = (it.gz + fp.d / 2) - cz;
+          const newRot = (it.rot + 1) % 4;
+          const nfp = getFootprint(it.pieceId, newRot);
+          const ngx = Math.round(cx - oz - nfp.w / 2);
+          const ngz = Math.round(cz + ox - nfp.d / 2);
+          return { it, ngx, ngz, newRot };
+        });
+        if (!nextCoords.every(c => isInBounds(c.ngx, c.ngz, c.it.pieceId, c.newRot))) {
+          showToast('Grup döndürülünce sınır dışına taşıyor');
+          return;
+        }
+        nextCoords.forEach(c => { c.it.gx = c.ngx; c.it.gz = c.ngz; c.it.rot = c.newRot; });
+      }
+      syncSceneFromState(); pushHistory();
+      showToast(items.length > 1 ? `${items.length} parça 90° çevrildi` : '90° çevrildi');
     } else {
       state.placeRotation = (state.placeRotation + 1) % 4;
       updateDockPieceMeta();
@@ -1780,35 +2091,59 @@
   document.getElementById('mob-elev-up').addEventListener('click', () => setElevation(1));
   document.getElementById('mob-elev-down').addEventListener('click', () => setElevation(-1));
 
-  document.getElementById('sel-close').addEventListener('click', () => { state.selectedUid = null; state.movingUid = null; updateSelectionUI(); });
+  document.getElementById('sel-close').addEventListener('click', () => { state.selectedUids = []; state.movingGroup = false; updateSelectionUI(); updateGhostTransform(); });
   document.getElementById('sel-rotate').addEventListener('click', rotateAction);
   document.getElementById('sel-move').addEventListener('click', () => {
-    if (!state.selectedUid) return;
-    state.movingUid = state.selectedUid;
+    if (state.selectedUids.length === 0) return;
+    const items = state.placed.filter(p => state.selectedUids.includes(p.uid));
+    if (items.length === 0) return;
+    const avgX = Math.round(items.reduce((s, it) => s + it.gx, 0) / items.length);
+    const avgZ = Math.round(items.reduce((s, it) => s + it.gz, 0) / items.length);
+    state.moveAnchor = { gx: avgX, gz: avgZ };
+    state.movingGroup = true;
     rebuildGhost();
-    showToast('Yeni konuma dokun');
+    showToast(items.length > 1 ? `${items.length} parça için yeni konuma dokun` : 'Yeni konuma dokun');
   });
   document.getElementById('sel-elev-up').addEventListener('click', () => {
-    const item = state.placed.find(p => p.uid === state.selectedUid);
-    if (item) { item.elev = Math.min(3, item.elev + 1); syncSceneFromState(); pushHistory(); }
+    const items = state.placed.filter(p => state.selectedUids.includes(p.uid));
+    if (items.length) {
+      items.forEach(it => { it.elev = Math.min(3, it.elev + 1); });
+      syncSceneFromState(); pushHistory();
+      showToast(items.length > 1 ? `${items.length} parça +1 kat çıktı` : 'Kat +1');
+    }
   });
   document.getElementById('sel-elev-down').addEventListener('click', () => {
-    const item = state.placed.find(p => p.uid === state.selectedUid);
-    if (item) { item.elev = Math.max(0, item.elev - 1); syncSceneFromState(); pushHistory(); }
+    const items = state.placed.filter(p => state.selectedUids.includes(p.uid));
+    if (items.length) {
+      items.forEach(it => { it.elev = Math.max(0, it.elev - 1); });
+      syncSceneFromState(); pushHistory();
+      showToast(items.length > 1 ? `${items.length} parça −1 kat indi` : 'Kat −1');
+    }
   });
   document.getElementById('sel-var-orig').addEventListener('click', () => {
-    const item = state.placed.find(p => p.uid === state.selectedUid);
-    if (item) { item.variant = 0; syncSceneFromState(); pushHistory(); }
+    const items = state.placed.filter(p => state.selectedUids.includes(p.uid));
+    if (items.length) {
+      items.forEach(it => { it.variant = 0; });
+      syncSceneFromState(); pushHistory();
+      showToast(items.length > 1 ? `${items.length} parça Orijinal tona boyandı` : 'Orijinal ton uygulandı');
+    }
   });
   document.getElementById('sel-var-alt').addEventListener('click', () => {
-    const item = state.placed.find(p => p.uid === state.selectedUid);
-    if (item) { item.variant = 1; syncSceneFromState(); pushHistory(); }
+    const items = state.placed.filter(p => state.selectedUids.includes(p.uid));
+    if (items.length) {
+      items.forEach(it => { it.variant = 1; });
+      syncSceneFromState(); pushHistory();
+      showToast(items.length > 1 ? `${items.length} parça Alternatif tona boyandı` : 'Alternatif ton uygulandı');
+    }
   });
   document.getElementById('sel-delete').addEventListener('click', () => {
-    if (!state.selectedUid) return;
-    state.placed = state.placed.filter(p => p.uid !== state.selectedUid);
-    state.selectedUid = null; state.movingUid = null;
-    syncSceneFromState(); pushHistory(); showToast('Parça silindi');
+    if (state.selectedUids.length === 0) return;
+    const count = state.selectedUids.length;
+    const delSet = new Set(state.selectedUids);
+    state.placed = state.placed.filter(p => !delSet.has(p.uid));
+    state.selectedUids = []; state.movingGroup = false;
+    syncSceneFromState(); pushHistory();
+    showToast(count > 1 ? `${count} parça silindi` : 'Parça silindi');
   });
 
   document.getElementById('piece-search').addEventListener('input', e => { state.searchQuery = e.target.value; renderPieceCatalog(); });
@@ -1898,7 +2233,7 @@
     loadStarterDiorama(); camCtrl.target.set(0, 0, 0); updateCamera(); mapModal.classList.add('hidden'); showToast('Örnek diorama yüklendi');
   });
   document.getElementById('btn-clear-map').addEventListener('click', () => {
-    state.placed = []; state.selectedUid = null; state.movingUid = null;
+    state.placed = []; state.selectedUids = []; state.movingGroup = false;
     syncSceneFromState(); pushHistory(); mapModal.classList.add('hidden'); showToast('Harita temizlendi');
   });
   document.getElementById('btn-export-json').addEventListener('click', () => {
@@ -1914,7 +2249,7 @@
         const data = JSON.parse(ev.target.result);
         const list = Array.isArray(data) ? data : data.pieces;
         if (Array.isArray(list)) {
-          state.placed = list.filter(p => PIECE_MAP[p.pieceId]);
+          state.placed = list.map(p => p.pieceId === 'wooden_boat' ? { ...p, pieceId: 'wood_door' } : p).filter(p => PIECE_MAP[p.pieceId]);
           state.nextUid = Math.max(...state.placed.map(p => p.uid || 0), 0) + 1;
           syncSceneFromState(); pushHistory(); mapModal.classList.add('hidden'); showToast(`${state.placed.length} parça yüklendi`);
         }
@@ -1933,11 +2268,11 @@
     else if (e.key === '3') setMode('erase');
     else if (e.key === 'e' || e.key === 'E') setElevation(1);
     else if (e.key === 'q' || e.key === 'Q') setElevation(-1);
-    else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedUid) document.getElementById('sel-delete').click();
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedUids.length > 0) document.getElementById('sel-delete').click();
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
     else if (e.key === 'Escape') {
-      state.movingUid = null; state.selectedUid = null; updateSelectionUI(); updateGhostTransform(); closeInspector(); mapModal.classList.add('hidden');
+      state.movingGroup = false; state.selectedUids = []; updateSelectionUI(); updateGhostTransform(); closeInspector(); mapModal.classList.add('hidden');
     }
   });
   window.addEventListener('keyup', e => { camCtrl.keys[e.code] = false; });
@@ -2080,27 +2415,6 @@
   lucide.createIcons();
   animate();
 })();
-</script>
-<script>
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', function() {
-    navigator.serviceWorker.register('./sw.js').then(function(reg) {
-      reg.update();
-      if (reg.installing) {
-        reg.installing.addEventListener('statechange', function() {
-          if (this.state === 'installed' && !navigator.serviceWorker.controller) {
-            var t = document.getElementById('toast');
-            if (t) {
-              t.textContent = 'Offline kullanıma hazır ✓';
-              t.style.opacity = '1';
-              setTimeout(function() { t.style.opacity = '0'; }, 2400);
-            }
-          }
-        });
-      }
-    }).catch(function() {});
-  });
-}
 </script>
 </body>
 </html>
